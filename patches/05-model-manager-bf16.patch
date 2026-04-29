@@ -1,0 +1,49 @@
+From: TRELLIS-2 ROCm guide
+Subject: [PATCH 5/5] Fix BF16 safetensors download URL (double precision suffix)
+
+The Aero-Ex/Trellis2-GGUF HF repo bakes the model's native precision into
+each basename — e.g. "slat_flow_img2shape_dit_1_3B_1024_bf16". It then
+publishes BF16 weights as <basename>.safetensors and FP8 weights as
+<basename>_fp8.safetensors.
+
+The wrapper's download_models() unconditionally appended _<precision>.safetensors
+to the basename, producing <basename>_bf16_bf16.safetensors which 404s on
+HuggingFace. Skip the suffix when the basename already ends in the chosen
+precision.
+
+Affects: any user who picks "Safetensors (BF16)" model_format in the
+Trellis2LoadModel_GGUF / Trellis2LoadModel_SDNQ node. GGUF and FP8 paths
+were unaffected (their basenames don't end in `_bf16` redundantly with
+the suffix logic).
+
+Apply this AFTER running install-trellis2-gguf-rocm.sh (the install script
+clones the wrapper this patches).
+---
+ model_manager.py | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/model_manager.py b/model_manager.py
+--- a/model_manager.py
++++ b/model_manager.py
+@@ -299,8 +299,20 @@ def download_models(...):
+             use_gguf = True
+             prec = None
+         else:
+-            sfx = f"_{precision}.safetensors" if precision else ".safetensors"
+-            suffixes = [".json", sfx]
++            # PATCHED: Aero-Ex bakes precision into the basename
++            # (e.g. "..._1_3B_1024_bf16"), then publishes BF16 weights as
++            # <basename>.safetensors and FP8 as <basename>_fp8.safetensors.
++            # The original `f"_{precision}.safetensors"` produced
++            # `_bf16_bf16.safetensors` → 404 on HF. Skip the precision
++            # suffix when the basename already carries it.
++            if precision and basename.endswith(f"_{precision}"):
++                sfx = ".safetensors"
++            elif precision:
++                sfx = f"_{precision}.safetensors"
++            else:
++                sfx = ".safetensors"
++            suffixes = [".json", sfx]
+             use_gguf = False
+             prec = precision
+

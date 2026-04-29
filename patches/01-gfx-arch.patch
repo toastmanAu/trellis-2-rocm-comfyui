@@ -1,0 +1,39 @@
+From: TRELLIS-2 ROCm guide
+Subject: [PATCH 1/5] Target gfx1100 (RDNA3 Navi 31) instead of hardcoded gfx1102
+
+The egore install script hardcodes gfx1102 (the maintainer's 7600 XT
+test card). Build kernels for the actual GPU's ISA so they load cleanly
+at runtime — wrong-target kernels fail with HSA_STATUS_ERROR_INVALID_ISA.
+
+  Navi 31 (7900 XTX, 7900 XT)        → gfx1100
+  Navi 32 (7800 XT, 7700 XT)         → gfx1101
+  Navi 33 (7600, 7600 XT)            → gfx1102
+
+If your card differs from gfx1100, edit this patch's `gfx1100` references
+to match before applying.
+---
+ install-trellis2-gguf-rocm.sh | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/install-trellis2-gguf-rocm.sh b/install-trellis2-gguf-rocm.sh
+--- a/install-trellis2-gguf-rocm.sh
++++ b/install-trellis2-gguf-rocm.sh
+@@ -112,9 +112,9 @@ export ROCM_HOME="${ROCM_HOME:-/opt/rocm}"
+ export HIP_HOME="${ROCM_HOME}"
+ export CUDA_HOME="${ROCM_HOME}"
+ export FORCE_CUDA=1
+-export HCC_AMDGPU_TARGET="gfx1102"
+-export AMDGPU_TARGETS="gfx1102"
+-export PYTORCH_ROCM_ARCH="gfx1102"
++export HCC_AMDGPU_TARGET="gfx1100"
++export AMDGPU_TARGETS="gfx1100"
++export PYTORCH_ROCM_ARCH="gfx1100"
+
+ echo -e "${green}ROCm build env:${reset}"
+ echo -e "   ROCM_HOME=${ROCM_HOME}"
+@@ -1671,4 +1671,4 @@ echo ""
+ echo -e "${cyan}Important notes for ROCm:${reset}"
+ echo -e "  - nvdiffrast uses the ${yellow}OpenGL${reset} backend (no CUDA rasterizer on AMD)"
+ echo -e "  - Make sure to launch ComfyUI with: ${yellow}--use-pytorch-cross-attention${reset}"
+-echo -e "  - If you get HIP compile errors, check that ${yellow}PYTORCH_ROCM_ARCH=gfx1102${reset} matches your GPU"
++echo -e "  - If you get HIP compile errors, check that ${yellow}PYTORCH_ROCM_ARCH=gfx1100${reset} matches your GPU"

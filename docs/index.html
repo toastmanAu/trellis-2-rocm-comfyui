@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TRELLIS 2 on AMD ROCm — showcase</title>
+  <meta name="description" content="Live demo of TRELLIS 2 image-to-3D meshes generated on AMD GPUs via ROCm + ComfyUI.">
+  <meta property="og:title" content="TRELLIS 2 on AMD ROCm">
+  <meta property="og:description" content="Image-to-3D, working on AMD GPUs. Interactive mesh demos + install guide.">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="style.css">
+  <!-- model-viewer is a Web Component (~1MB) wrapping three.js + WebGL.
+       Vendored locally — no CDN runtime dependency. -->
+  <script type="module" src="model-viewer.min.js"></script>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <h1>TRELLIS&nbsp;2 — running on AMD ROCm</h1>
+    <p class="tagline">
+      Microsoft's image-to-3D model, working end-to-end on AMD GPUs.
+      Below are real meshes generated with the install in this repo —
+      drag to orbit, scroll to zoom.
+    </p>
+    <div class="hero-actions">
+      <a class="btn-primary" href="https://github.com/toastmanAu/trellis-2-rocm-comfyui">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 005.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        Install guide
+      </a>
+      <span class="badge">Tested: 7900 XTX · gfx1100 · ROCm 7.2 · ComfyUI 0.18</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="grid-section">
+    <div class="section-header">
+      <h2>Mesh gallery</h2>
+      <span id="grid-count" class="count">loading…</span>
+    </div>
+    <div id="grid" class="grid">
+      <!-- populated by main.js from manifest.json -->
+    </div>
+    <div id="empty-state" class="empty-state" hidden>
+      <p><strong>No examples yet.</strong> The repo author is generating samples — check back soon, or follow <a href="https://github.com/toastmanAu/trellis-2-rocm-comfyui">the repo</a> for updates.</p>
+    </div>
+  </section>
+
+  <section class="info">
+    <h2>About</h2>
+    <p>
+      Every mesh on this page was produced by an AMD Radeon GPU running ROCm —
+      no NVIDIA hardware involved. The pipeline is image-to-3D: a single
+      reference photo goes in, a textured <code>.glb</code> file comes out.
+      Generation takes ~30 s for shape-only at GGUF Q4 quant up to ~5 min
+      for full PBR textured at BF16 / 1024-cascade voxel resolution.
+    </p>
+    <p>
+      The install isn't trivial — five upstream patches are required to make
+      it work end-to-end on a typical Ubuntu + ROCm 7 + RDNA3 setup. The
+      <a href="https://github.com/toastmanAu/trellis-2-rocm-comfyui">repo</a>
+      ships every patch as an applyable <code>.patch</code> file, plus a
+      step-by-step guide.
+    </p>
+    <h2>Stack</h2>
+    <ul class="stack-list">
+      <li><strong><a href="https://github.com/microsoft/TRELLIS.2">microsoft/TRELLIS.2</a></strong> — the model (4B parameters)</li>
+      <li><strong><a href="https://github.com/Aero-Ex/ComfyUI-Trellis2-GGUF">Aero-Ex/ComfyUI-Trellis2-GGUF</a></strong> — ComfyUI integration with GGUF quants</li>
+      <li><strong><a href="https://github.com/egore/comfyui-trellis2-gguf-rocm">egore/comfyui-trellis2-gguf-rocm</a></strong> — ROCm install script with HIP patches</li>
+      <li><strong><a href="https://github.com/comfyanonymous/ComfyUI">ComfyUI</a></strong> — node-based diffusion runtime</li>
+      <li><strong><a href="https://modelviewer.dev">@google/model-viewer</a></strong> — the Web Component rendering these orbit views</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>
+    Generated meshes are MIT-licensed; you may use, remix, and ship them.
+    The install guide and patches in this repo are also MIT.
+  </p>
+</footer>
+
+<script>
+// Load manifest and render the grid. Each entry = { file, title, mode, quant,
+// voxel, time, vram, notes }. file is relative to docs/examples/.
+async function loadGallery() {
+  const grid = document.getElementById('grid');
+  const count = document.getElementById('grid-count');
+  const emptyEl = document.getElementById('empty-state');
+
+  let manifest;
+  try {
+    const res = await fetch('manifest.json', { cache: 'no-cache' });
+    manifest = await res.json();
+  } catch (e) {
+    count.textContent = 'manifest unavailable';
+    return;
+  }
+
+  const items = (manifest.examples || []).filter(e => e.file);
+  count.textContent = items.length === 1 ? '1 mesh' : `${items.length} meshes`;
+  if (items.length === 0) {
+    emptyEl.hidden = false;
+    return;
+  }
+
+  for (const ex of items) {
+    const card = document.createElement('article');
+    card.className = 'card';
+
+    // model-viewer creates one WebGL context per instance. With more than ~16
+    // visible at once browsers start dropping older ones. If/when this gallery
+    // grows past ~12 entries, swap to lazy-init via IntersectionObserver.
+    const mv = document.createElement('model-viewer');
+    mv.setAttribute('src', `examples/${ex.file}`);
+    mv.setAttribute('camera-controls', '');
+    mv.setAttribute('auto-rotate', '');
+    mv.setAttribute('shadow-intensity', '1');
+    mv.setAttribute('exposure', '0.95');
+    mv.setAttribute('environment-image', 'neutral');
+    mv.setAttribute('alt', ex.title || ex.file);
+    mv.setAttribute('loading', 'lazy');
+    mv.setAttribute('reveal', 'auto');
+    card.appendChild(mv);
+
+    const meta = document.createElement('div');
+    meta.className = 'card-meta';
+    const h3 = document.createElement('h3');
+    h3.textContent = ex.title || ex.file;
+    meta.appendChild(h3);
+
+    const tagRow = document.createElement('div');
+    tagRow.className = 'tags';
+    for (const [k, v] of Object.entries({
+      mode: ex.mode, quant: ex.quant, voxel: ex.voxel, time: ex.time, vram: ex.vram,
+    })) {
+      if (!v) continue;
+      const t = document.createElement('span');
+      t.className = `tag tag-${k}`;
+      t.textContent = v;
+      tagRow.appendChild(t);
+    }
+    meta.appendChild(tagRow);
+
+    if (ex.notes) {
+      const note = document.createElement('p');
+      note.className = 'card-note';
+      note.textContent = ex.notes;
+      meta.appendChild(note);
+    }
+
+    const dl = document.createElement('a');
+    dl.className = 'card-dl';
+    dl.href = `examples/${ex.file}`;
+    dl.download = ex.file;
+    dl.textContent = 'Download .glb';
+    meta.appendChild(dl);
+
+    card.appendChild(meta);
+    grid.appendChild(card);
+  }
+}
+
+loadGallery();
+</script>
+</body>
+</html>

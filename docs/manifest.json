@@ -1,0 +1,16 @@
+{
+  "_schema": {
+    "examples": "Array of mesh entries to render in the showcase grid.",
+    "fields": {
+      "file":   "filename inside docs/examples/ (required)",
+      "title":  "human-readable name shown above the viewer",
+      "mode":   "shape | textured",
+      "quant":  "GGUF Q4_K_M | GGUF Q5_K_M | GGUF Q6_K | GGUF Q8_0 | FP8 | BF16",
+      "voxel":  "512 | 1024 | 1024-cascade",
+      "time":   "wall-clock generation time, e.g. '38s', '2m12s'",
+      "vram":   "peak VRAM usage during generation, e.g. '6.4 GB'",
+      "notes":  "free text — what the input was, anything notable"
+    }
+  },
+  "examples": []
+}

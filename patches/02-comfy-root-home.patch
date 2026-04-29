@@ -1,0 +1,24 @@
+From: TRELLIS-2 ROCm guide
+Subject: [PATCH 2/5] Set COMFY_ROOT to $HOME for vanilla ComfyUI installs
+
+The script defaults COMFY_ROOT to its own directory, then expects to find
+${COMFY_ROOT}/ComfyUI/ and ${COMFY_ROOT}/comfy-env/ alongside it. That
+matches a comfy-cli install layout but not a standard `git clone`-into-
+$HOME setup. Pointing COMFY_ROOT at $HOME makes ${COMFY_ROOT}/ComfyUI/
+resolve to ~/ComfyUI, where most people actually have it.
+---
+ install-trellis2-gguf-rocm.sh | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/install-trellis2-gguf-rocm.sh b/install-trellis2-gguf-rocm.sh
+--- a/install-trellis2-gguf-rocm.sh
++++ b/install-trellis2-gguf-rocm.sh
+@@ -19,7 +19,8 @@ reset='\033[0m'
+
+ # ---- Locate Python from comfy-env venv ----
+-COMFY_ROOT="$(pwd)"
++# PATCHED: vanilla ComfyUI installs live at ~/ComfyUI, not next to this script.
++COMFY_ROOT="${HOME}"
+ VENV_DIR="${COMFY_ROOT}/comfy-env"
+ COMFYUI_DIR="${COMFY_ROOT}/ComfyUI"
+ PYTHON_EXE=""
