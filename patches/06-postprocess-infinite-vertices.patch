@@ -1,0 +1,36 @@
+From: TRELLIS-2 ROCm guide
+Subject: [PATCH 6/6] Fix NameError in PostProcess Mesh remove_infinite_vertices
+
+Running "Trellis2 - PostProcess Mesh (using Cumesh)" with
+remove_infinite_vertices enabled crashes with:
+
+  NameError: name 'remove_mesh_infinite_vertices' is not defined
+
+nodes.py calls a bare remove_mesh_infinite_vertices(), which exists
+nowhere in the package. The real implementation is the @staticmethod
+MeshUtils.remove_infinite_vertices (nodes.py ~line 286).
+
+Calling remove_infinite_vertices() unqualified does NOT work either --
+the node's own boolean input of the same name shadows it in process()'s
+local scope, giving "TypeError: 'bool' object is not callable". The call
+must be class-qualified, matching MeshUtils.remove_floater() one line above.
+
+Reported in toastmanAu/trellis-2-rocm-comfyui#3 (thanks @Irongate3D).
+
+Apply from inside ~/ComfyUI/custom_nodes/ComfyUI-Trellis2-GGUF/.
+
+Generated against Aero-Ex/ComfyUI-Trellis2-GGUF @ b3b9e951.
+
+diff --git a/nodes.py b/nodes.py
+index 5875ed4..f0e3085 100644
+--- a/nodes.py
++++ b/nodes.py
+@@ -942,7 +942,7 @@ class Trellis2_GGUFPostProcessMesh:
+         if remove_floaters:
+             mesh_copy = MeshUtils.remove_floater(mesh_copy)
+         if remove_infinite_vertices:
+-            mesh_copy = remove_mesh_infinite_vertices(mesh_copy)                    
++            mesh_copy = MeshUtils.remove_infinite_vertices(mesh_copy)
+ 
+         vertices = mesh_copy.vertices
+         faces = mesh_copy.faces

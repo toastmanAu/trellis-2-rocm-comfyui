@@ -21,7 +21,7 @@ This guide consolidates fixes for several real bugs in the upstream wrapper that
 
 | | Tested | Notes |
 |---|---|---|
-| **GPU** | AMD Radeon RX 7900 XTX (gfx1100) | Should also work on 7900 XT, 7800 XT, 7700 XT (same Navi 31/32 ISA). 7600/7600 XT = gfx1102 — change the arch flag below. RDNA2 (6000-series) untested; would need ROCm 6.x and may hit Triton kernel issues |
+| **GPU** | AMD Radeon RX 7900 XTX (gfx1100) | Should also work on 7900 XT, 7800 XT, 7700 XT (same Navi 31/32 ISA). 7600/7600 XT = gfx1102 — change the arch flag below. **RDNA4 (gfx1201) confirmed working** by a contributor — see [RDNA4 notes](#rdna4--gfx1201) below. RDNA2 (6000-series) untested; would need ROCm 6.x and may hit Triton kernel issues |
 | **OS** | Ubuntu 22.04 (kernel 6.8) | Other Linux distros should work; ROCm packages must match |
 | **ROCm** | 7.2.2 | 7.0+ likely fine; 6.x untested with this stack |
 | **Python** | 3.10.12 | The wrapper authors test on 3.14; 3.10 works with the patches in this repo |
@@ -35,7 +35,13 @@ rocminfo | grep "Name:.*gfx" | head -1
 # Example output:    Name:                    gfx1100
 ```
 
-Use whatever your card reports (`gfx1100`, `gfx1101`, `gfx1102`) anywhere this guide says `gfx1100`. The patches default to `gfx1100`; edit `patches/01-gfx-arch.patch` if your card is different before applying.
+Use whatever your card reports (`gfx1100`, `gfx1101`, `gfx1102`, `gfx1201`) anywhere this guide says `gfx1100`.
+
+The patches default to `gfx1100`. **If your card differs, don't edit the patch** — skip `01-gfx-arch.patch` and run this instead, which rewrites every occurrence in one pass:
+
+```bash
+sed -i 's/gfx1102/gfx1101/g' install-trellis2-gguf-rocm.sh   # your target here
+```
 
 ---
 
@@ -77,7 +83,10 @@ python3 main.py --listen 0.0.0.0 --port 8188
 cd ~/ComfyUI/custom_nodes
 git clone https://github.com/egore/comfyui-trellis2-gguf-rocm.git
 cd comfyui-trellis2-gguf-rocm
+git checkout 0afa00c9   # pinned: the commit this guide's patches are generated against
 ```
+
+> **Why pin?** The patches in Step 3 are generated against `0afa00c9` (current `main` as of writing — the repo hasn't moved since 2026-04-22). Pinning means `git apply` can't fail on you if upstream shifts. To try a newer commit, drop the `git checkout` and expect to resolve patch offsets by hand.
 
 ComfyUI imports every directory under `custom_nodes/`, including this script-only directory. Drop a no-op `__init__.py` to prevent a startup error:
 
@@ -93,7 +102,9 @@ EOF
 
 ## Step 3 — Apply the install-script patches
 
-The egore install script has four issues outside its tester's exact environment. Apply patches `01` through `04` from this repo:
+The egore install script has four issues outside its tester's exact environment. Apply patches `01` through `04` from this repo.
+
+> **Patches regenerated 2026-09-16.** The original hand-written patches failed to apply against *any* published upstream commit ([#1](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/1)) — trailing whitespace had been stripped, which silently broke the hunk line accounting. All patches are now machine-generated with `git diff` and verified to apply cleanly, in sequence, to a fresh clone at the pinned commit.
 
 ```bash
 # Clone this guide repo somewhere (or copy just the patches/ dir)
@@ -108,7 +119,7 @@ git apply /tmp/trellis-2-rocm-comfyui/patches/03-pip-user-flag.patch
 git apply /tmp/trellis-2-rocm-comfyui/patches/04-site-packages-user.patch
 ```
 
-> **Don't have your GPU on `gfx1100`?** Edit `patches/01-gfx-arch.patch` first — replace `gfx1100` with `gfx1101` (Navi 32) or `gfx1102` (Navi 33 / 7600-series).
+> **Don't have your GPU on `gfx1100`?** Skip `01-gfx-arch.patch` entirely and run the `sed` one-liner from [Prerequisites](#prerequisites) instead — `gfx1101` (Navi 32), `gfx1102` (Navi 33 / 7600-series), or `gfx1201` (RDNA4). Apply `02`–`04` as normal.
 
 What each patch does:
 
@@ -152,18 +163,22 @@ This runs ~20–30 minutes the first time:
 
 ---
 
-## Step 5 — Apply the BF16 download fix
+## Step 5 — Apply the node-pack fixes
 
-There's a real upstream bug in `Aero-Ex/ComfyUI-Trellis2-GGUF/model_manager.py` that 404s any `Safetensors (BF16)` model_format pick. The Aero-Ex HF repo names BF16 weights as `<basename>.safetensors` (basename already ends in `_bf16`), but the wrapper unconditionally appends `_bf16.safetensors` → `_bf16_bf16.safetensors` → 404.
-
-Apply the fix **after** Step 4 (the wrapper's source has to exist first):
+Two live upstream bugs in `Aero-Ex/ComfyUI-Trellis2-GGUF`, neither ROCm-specific — they affect CUDA users identically. Apply **after** Step 4 (the wrapper's source has to exist first):
 
 ```bash
 cd ~/ComfyUI/custom_nodes/ComfyUI-Trellis2-GGUF
 git apply /tmp/trellis-2-rocm-comfyui/patches/05-model-manager-bf16.patch
+git apply /tmp/trellis-2-rocm-comfyui/patches/06-postprocess-infinite-vertices.patch
 ```
 
-If you only intend to use GGUF quants, you can skip this — the bug only affects the BF16 / FP8 safetensors path.
+| Patch | What it fixes |
+|---|---|
+| `05-model-manager-bf16.patch` | `ensure_model_files()` appends `_bf16.safetensors` to a basename that already ends in `_bf16`, producing `_bf16_bf16.safetensors` → 404 on HuggingFace. Only affects the `Safetensors (BF16)` model_format pick; skippable if you only use GGUF quants. |
+| `06-postprocess-infinite-vertices.patch` | `PostProcess Mesh` with `remove_infinite_vertices: true` crashes with `NameError: name 'remove_mesh_infinite_vertices' is not defined`. The real function is `MeshUtils.remove_infinite_vertices`; it must be class-qualified because the node's own boolean input of the same name shadows it in local scope. ([#3](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/3), thanks [@Irongate3D](https://github.com/Irongate3D)) |
+
+Both are generated against `Aero-Ex/ComfyUI-Trellis2-GGUF@b3b9e951` and verified to apply to a fresh clone.
 
 ---
 
@@ -246,6 +261,29 @@ Steps:
 
 First run downloads ~2.5 GB of weights from `Aero-Ex/Trellis2-GGUF` to `~/ComfyUI/models/Trellis2/`. Expect 5–10 min download then ~30 s generation. Output `.glb` files appear in `~/ComfyUI/output/3D/`.
 
+### Getting a watertight, print-ready mesh
+
+The documented chain (`Generator → PostProcess Mesh → Mesh With Voxel To Trimesh → Mesh Texturing → Export Mesh`) is fine for viewing, but reportedly produces 7–9 M triangles and 10 M+ non-manifold edges — overlapping part geometry, e.g. a bolt mesh embedded inside a housing. `PostProcess Mesh`'s `repair_non_manifold_edges` / `remove_non_manifold_faces` / `unify_faces_orientation` flags can't resolve that, and the logs say so: `Is winding consistent? False` / `Mesh is not watertight, cannot fix inversion`.
+
+That's structural, not a tuning problem. Those flags operate per-face on existing topology — they weld duplicate vertices and flip windings — but two interpenetrating solids aren't a defect in any single face, so there's nothing local to repair. **`Trellis2 - Reconstruct Mesh With Quad (GGUF)`** does a dual-contouring rebuild: it resamples into a voxel field and re-extracts the surface, so the output is manifold by construction. The node already ships in the pack — it's just missing from the recommended chain.
+
+```
+Generator
+  → PostProcess Mesh (Cumesh — hygiene flags ONLY:
+        remove_duplicate_faces / remove_infinite_vertices / remove_nan_vertices /
+        remove_floaters / remove_small_connected_components = true
+        repair / unify / merge flags = false — leave those to the rebuild)
+  → Reconstruct Mesh With Quad (resolution: 512, remove_inner_faces: true, remove_floaters: true)
+  → Simplify Mesh (target_face_num ~200–250k)
+  → Mesh With Voxel To Trimesh
+  → Mesh Texturing
+  → Export Mesh
+```
+
+Reported to open clean in Blender and Bambu Studio with only minor auto-fixable residual edges, where the documented chain never did.
+
+> ⚠️ Contributed by [@Irongate3D](https://github.com/Irongate3D) in [#4](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/4) — not independently verified on the 7900 XTX test rig. Note `remove_infinite_vertices: true` needs the Step 5 patch `06`, or it crashes.
+
 ---
 
 ## Quant tiers — which one to pick
@@ -292,7 +330,41 @@ export TORCH_BLAS_PREFER_HIPBLASLT=0
 
 `hipBLASLt` has shape gaps on RDNA3 for certain matmul sizes; falling back to `hipBLAS` costs ~5–10 % on those matmuls but handles every shape.
 
-**`OpenGL` context creation fails** — `nvdiffrast` needs a usable GL context. On a desktop with a connected display this works; headless servers may need EGL/GBM fallback or Xvfb.
+**`eglGetDisplay() failed` / `Fatal Python error: Aborted` at Mesh Texturing** — `dr.RasterizeGLContext()` inside `texture_mesh()` aborts the whole ComfyUI process:
+
+```
+[F glutil.cpp:99] eglGetDisplay() failed
+Fatal Python error: Aborted
+```
+
+Reported on WSL2 + gfx1100 and dug into thoroughly in [#5](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/5). Ruled out: `EGL_PLATFORM` (confirmed correct via `gdb`'s `getenv()` at crash time), a wrong or shadowed `libEGL.so` (`strace` shows the right Mesa library opened), VRAM pressure, thread model, and every import in `nodes.py`. A standalone script replicating the identical import order and GPU workload succeeds every time; only the real ComfyUI process fails.
+
+**Workaround** — create a GL context *early*, before ComfyUI's own startup work runs, and keep the reference alive at module scope. A context created before that point stays valid for the rest of the process:
+
+```python
+# FIRST lines of ~/ComfyUI/main.py, above every other import
+import os
+os.environ.setdefault("EGL_PLATFORM", "surfaceless")
+try:
+    import nvdiffrast.torch as _early_dr
+    _EARLY_GLCTX = _early_dr.RasterizeGLContext()
+    print("[EARLY WARMUP] GL context created successfully")
+except Exception as _e:
+    print(f"[EARLY WARMUP] GL context failed: {_e}")
+```
+
+Root cause is not established — best guess is that something in ComfyUI's early startup leaves the process in a state where the *first* EGL context creation fails. If you know why, [#5](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/5) is open.
+
+On a desktop with a connected display this generally isn't needed; headless and WSL2 setups are where it bites.
+
+### RDNA4 / gfx1201
+
+TRELLIS.2 also runs on RDNA4 (Radeon AI PRO R9700, ROCm 7.2.1) — see [bioritmovideo/trellis2-rocm-gfx1201](https://github.com/bioritmovideo/trellis2-rocm-gfx1201), which followed this guide's RDNA3 path. Two gotchas specific to that stack, both reported in [#2](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/2):
+
+- **Silent fp32 GEMM corruption for M > 2^19 rows** ([ROCm/ROCm#6595](https://github.com/ROCm/ROCm/issues/6595)) — no error, just wrong numbers. That repo carries a chunked-matmul workaround.
+- **`PYTORCH_HIP_ALLOC_CONF=expandable_segments:True` produces silent NaNs** on this stack. Leave it off.
+
+Benchmarks reported there: 512 ≈ 56 s, 1024_cascade ≈ 81 s warm, 3.4 GB peak VRAM. Not verified here — this guide's test rig is RDNA3.
 
 ---
 
@@ -300,7 +372,8 @@ export TORCH_BLAS_PREFER_HIPBLASLT=0
 
 - **TRELLIS via SDNQ quants** — alternative quantization scheme; `Trellis2LoadModel_SDNQ` instead of `_GGUF`. Same install applies.
 - **Mesh refinement** — `Trellis2MeshRefiner_GGUF` runs a second pass at higher voxel resolution conditioned on multiple views. Adds 1–2 min, recovers thin features.
-- **Upstreaming the BF16 fix** — patch `05` is small and clear. PR welcome from anyone with cycles.
+- **Upstreaming patches 05 and 06** — both are small, clear, and not ROCm-specific (CUDA users hit them identically). Neither is fixed upstream as of `Aero-Ex/ComfyUI-Trellis2-GGUF@b3b9e951`. PR welcome from anyone with cycles.
+- **Root-causing the EGL abort** — see [#5](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/5). The warm-up works; nobody knows why it's needed.
 
 ---
 
@@ -310,6 +383,8 @@ export TORCH_BLAS_PREFER_HIPBLASLT=0
 - [Aero-Ex/ComfyUI-Trellis2-GGUF](https://github.com/Aero-Ex/ComfyUI-Trellis2-GGUF) — ComfyUI integration with GGUF quants
 - [egore/comfyui-trellis2-gguf-rocm](https://github.com/egore/comfyui-trellis2-gguf-rocm) — the ROCm install script + HIP patches this guide builds on
 - [kijai/ComfyUI-Hunyuan3DWrapper](https://github.com/kijai/ComfyUI-Hunyuan3DWrapper) — source of the `custom_rasterizer` extension TRELLIS shares
+
+**Contributors** — [@c1tr00z](https://github.com/c1tr00z) (caught the broken patches, [#1](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/1)), [@bioritmovideo](https://github.com/bioritmovideo) (RDNA4/gfx1201 port, [#2](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/2)), [@Irongate3D](https://github.com/Irongate3D) (node-pack bugs and the watertight chain, [#3](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/3)–[#5](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/5)).
 
 If this guide saved you time, ⭐ star the repo and link upstream too.
 

@@ -1,25 +1,25 @@
 From: TRELLIS-2 ROCm guide
-Subject: [PATCH 3/5] Add --user to pip args (avoid sudo for global installs)
+Subject: [PATCH 3/6] Add --user to pip args (avoid sudo for global installs)
 
 Without `--user`, pip will try to install into the system site-packages
-which requires sudo, or — without sudo — into a user-fallback location
+which requires sudo, or -- without sudo -- into a user-fallback location
 that the script then can't find for its post-install file patches.
 Adding `--user` makes pip put everything in ~/.local/lib/pythonX.Y/
 deterministically, and pairs with patch 04 which fixes SITE_PACKAGES
 discovery to match.
----
- install-trellis2-gguf-rocm.sh | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+
+Generated against egore/comfyui-trellis2-gguf-rocm @ 0afa00c9.
 
 diff --git a/install-trellis2-gguf-rocm.sh b/install-trellis2-gguf-rocm.sh
+index 332a78b..44761f0 100755
 --- a/install-trellis2-gguf-rocm.sh
 +++ b/install-trellis2-gguf-rocm.sh
-@@ -104,7 +104,7 @@ if [ "$WARNINGS" -eq 0 ]; then
+@@ -104,7 +104,7 @@ fi
  echo ""
-
+ 
  # ---- PIP args ----
 -PIPargs="--no-cache-dir --no-warn-script-location --timeout=1000 --retries 20"
 +PIPargs="--user --no-cache-dir --no-warn-script-location --timeout=1000 --retries 20"
-
+ 
  # ---- ROCm environment for building CUDA/HIP extensions ----
  export ROCM_HOME="${ROCM_HOME:-/opt/rocm}"
