@@ -102,7 +102,7 @@ EOF
 
 ## Step 3 — Apply the install-script patches
 
-The egore install script has four issues outside its tester's exact environment. Apply patches `01` through `04` from this repo.
+The egore install script has four issues outside its tester's exact environment, plus one security issue. Apply patches `01` through `04` and `07` from this repo (`05` and `06` are for the node itself, later).
 
 > **Patches regenerated 2026-09-16.** The original hand-written patches failed to apply against *any* published upstream commit ([#1](https://github.com/toastmanAu/trellis-2-rocm-comfyui/issues/1)) — trailing whitespace had been stripped, which silently broke the hunk line accounting. All patches are now machine-generated with `git diff` and verified to apply cleanly, in sequence, to a fresh clone at the pinned commit.
 
@@ -117,9 +117,10 @@ git apply /tmp/trellis-2-rocm-comfyui/patches/01-gfx-arch.patch
 git apply /tmp/trellis-2-rocm-comfyui/patches/02-comfy-root-home.patch
 git apply /tmp/trellis-2-rocm-comfyui/patches/03-pip-user-flag.patch
 git apply /tmp/trellis-2-rocm-comfyui/patches/04-site-packages-user.patch
+git apply /tmp/trellis-2-rocm-comfyui/patches/07-private-build-dir.patch
 ```
 
-> **Don't have your GPU on `gfx1100`?** Skip `01-gfx-arch.patch` entirely and run the `sed` one-liner from [Prerequisites](#prerequisites) instead — `gfx1101` (Navi 32), `gfx1102` (Navi 33 / 7600-series), or `gfx1201` (RDNA4). Apply `02`–`04` as normal.
+> **Don't have your GPU on `gfx1100`?** Skip `01-gfx-arch.patch` entirely and run the `sed` one-liner from [Prerequisites](#prerequisites) instead — `gfx1101` (Navi 32), `gfx1102` (Navi 33 / 7600-series), or `gfx1201` (RDNA4). Apply `02`–`04` and `07` as normal.
 
 What each patch does:
 
@@ -129,6 +130,7 @@ What each patch does:
 | `02-comfy-root-home.patch` | Repoints `COMFY_ROOT` from the script's directory to `$HOME` so `${COMFY_ROOT}/ComfyUI` resolves to a vanilla `~/ComfyUI` install. |
 | `03-pip-user-flag.patch` | Adds `--user` to pip args so packages install to `~/.local/lib/python3.x/site-packages` instead of needing sudo. |
 | `04-site-packages-user.patch` | Makes `SITE_PACKAGES` point at the user site-packages (matching the `--user` install) so post-install file patches target the right path. Without this the script dies at `curl: (23) Failure writing output` partway through. |
+| `07-private-build-dir.patch` | **Security.** The script cloned CuMesh, FlexGEMM, TRELLIS.2 and nvdiffrast into the fixed shared path `/tmp/trellis2-rocm-build`, pip-installed from it and `rm -rf`'d it at the end. Another local user could pre-create that directory and get their code installed into your ComfyUI env, or plant a symlink for the final `rm -rf`. Now a private `mktemp -d` directory (mode 0700), removed on exit. |
 
 ---
 

@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TRELLIS-2-ROCm-guide <noreply@localhost>
+Date: Mon, 14 Dec 2026 14:02:13 +1030
+Subject: [PATCH 7/7] Use a private mktemp build directory instead of
+ /tmp/trellis2-rocm-build
+
+The installer clones CuMesh, FlexGEMM, TRELLIS.2 and nvdiffrast into a fixed, shared
+path, pip-installs from it and rm -rf's it at the end. Any other local user can
+pre-create /tmp/trellis2-rocm-build and plant source that gets installed into the
+ComfyUI environment, or a symlink that redirects the final rm -rf. mktemp -d gives a
+fresh directory only the current user can write, removed on exit. The inline Python
+that patches nvdiffrast's ops.py also runs isolated (-I).
+
+Generated against egore/comfyui-trellis2-gguf-rocm @ 0afa00c9 with patches 01-04 applied.
+---
+ install-trellis2-gguf-rocm.sh | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/install-trellis2-gguf-rocm.sh b/install-trellis2-gguf-rocm.sh
+index dae0e1a..ff022f8 100755
+--- a/install-trellis2-gguf-rocm.sh
++++ b/install-trellis2-gguf-rocm.sh
+@@ -194,8 +194,11 @@ echo ""
+ # These packages contain CUDA kernels that can be compiled via HIP on ROCm.
+ # We build from source instead of using prebuilt Windows/CUDA wheels.
+ 
+-TMPBUILD="/tmp/trellis2-rocm-build"
+-mkdir -p "$TMPBUILD"
++# Private build dir: sources here are pip-installed and the dir is rm -rf'd at the end, so a
++# fixed shared path (/tmp/trellis2-rocm-build) would let another local user plant code or
++# a symlink. mktemp -d creates a fresh 0700 directory owned by us.
++TMPBUILD="$(mktemp -d "${TMPDIR:-/tmp}/trellis2-rocm-build.XXXXXX")"
++trap 'rm -rf "$TMPBUILD"' EXIT
+ 
+ # Ensure build deps
+ $PYTHON_EXE -m pip install setuptools wheel ninja $PIPargs
+@@ -1508,7 +1511,7 @@ echo ""
+ echo -e "${yellow}Patching nvdiffrast ops.py to restore OpenGL rasterizer support...${reset}"
+ NVDR_OPS="${NVDR_INSTALLED}/torch/ops.py"
+ 
+-$PYTHON_EXE << PYEOF
++$PYTHON_EXE -I << PYEOF
+ import re
+ 
+ with open("${NVDR_OPS}", "r") as f:
